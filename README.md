@@ -2,7 +2,7 @@
 
 On-device LLM text generation for Forte (FOR-345, Phase 2 of engine-decision narration).
 
-Host-agnostic: it knows nothing about Forte's `ProgressionNarrator` / `NarrationContext`. It exposes a small, constrained text generator that forte-ios wraps behind its own `CoachTextGenerator` protocol. Everything runs **on device** — no network at inference time, no data leaves the phone.
+Host-agnostic: it knows nothing about Forte's `ProgressionNarrator` / `NarrationContext`. It exposes a small, constrained text generator that the host app wraps behind a protocol of its own. Everything runs **on device** — no network at inference time, no data leaves the phone.
 
 ## What it does
 
@@ -26,8 +26,19 @@ Downloaded from the Hugging Face Hub on first `warmUp` into the app's cache (via
 
 ## Dependencies
 
-[`mlx-swift-examples`](https://github.com/ml-explore/mlx-swift-examples) (`MLXLLM` + `MLXLMCommon`), which pulls `mlx-swift`, `swift-transformers`, `swift-jinja`. Requires Apple Silicon (real iОS device or Apple-Silicon Mac); MLX inference does **not** run on the iOS Simulator.
+[`mlx-swift-examples`](https://github.com/ml-explore/mlx-swift-examples) (`MLXLLM` + `MLXLMCommon`), which pulls `mlx-swift`, `swift-transformers`, `swift-jinja`. Requires Apple Silicon (real iOS device or Apple-Silicon Mac); MLX inference does **not** run on the iOS Simulator.
 
-## Status
+## Install
 
-Local-path SPM dependency of forte-ios during development. Productionize per workspace §3 (own GitHub repo + annotated semver tag, switch the host `project.yml` from `path:` to `url:` + version) before shipping.
+```swift
+.package(url: "https://github.com/jacobandrews/ForteCoachKit.git", from: "0.1.0")
+```
+
+The package has its own GitHub repo and annotated semver tags. A host declares it by URL and version (in forte-ios: `project.yml`, `url:` + `exactVersion:`), never as a local `path:` dependency. forte-ios integrated `0.1.0` this way and later removed the narrator again, so its `main` does not declare the package; the repo stays as it is so the integration can be restored.
+
+## Gotchas for the host app
+
+- **Metal toolchain.** MLX compiles Metal shaders in the iOS build. The Metal toolchain is a separate Xcode component (since Xcode 26); without it the build fails with `cannot execute tool 'metal' due to missing Metal Toolchain`. Install it once per machine, CI included: `xcodebuild -downloadComponent MetalToolchain` (about 700 MB).
+- **`pow` gets shadowed.** MLX pulls in swift-numerics, whose static `Double.pow` wins member lookup inside any `extension Double` / `Float` / `CGFloat` in a target that links this package. A bare `pow(x, y)` there fails with `static member 'pow' cannot be used on instance`. Write `Foundation.pow(x, y)`. The same can happen to `exp`, `log`, `sqrt`, `sin` and friends.
+- **Device only.** MLX inference needs Metal on Apple silicon and does not run on the iOS Simulator. Verify on a real device.
+- **Size.** MLX adds roughly 28 MB to the installed app. The model (~280 MB) is not in the binary: it is downloaded at runtime on the first `warmUp`.
